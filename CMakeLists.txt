@@ -8,6 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_library(kv_core 
     src/core.cpp
+    src/server.cpp
 )
 
 target_include_directories(kv_core PUBLIC include)
