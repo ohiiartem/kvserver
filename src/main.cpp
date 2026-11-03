@@ -15,8 +15,11 @@ int main() {
         return 1;
     }
 
-    std::cout << "listening on 127.0.0.1:" << kPort << std::endl;
-    std::cin.get();
+    std::cout << "listening on 127.0.0.1:" << kPort << "\n";
+    if (!server.server_one()) {
+        std::cerr << "server_one: false\n";
+        return 1;
+    }
 
     std::cout << "kvserver started, version: " << version() << '\n';
     return 0;
