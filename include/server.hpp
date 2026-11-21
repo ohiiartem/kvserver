@@ -14,7 +14,7 @@ public:
     Server& operator=(const Server&) = delete;
 
     [[nodiscard]] bool start();
-    [[nodiscard]] bool server_one();
+    [[nodiscard]] bool serve_one();
 
 private:
     std::uint16_t port_;
