@@ -10,17 +10,18 @@ int main() {
 
     kv::Server server(kPort);
 
+    std::cout << "kvserver, version: " << version() << '\n';
+
     if (!server.start()) {
         std::cerr << "start: false\n";
         return 1;
     }
 
     std::cout << "listening on 127.0.0.1:" << kPort << "\n";
-    if (!server.server_one()) {
-        std::cerr << "server_one: false\n";
+    if (!server.serve_one()) {
+        std::cerr << "serve_one: false\n";
         return 1;
     }
 
-    std::cout << "kvserver started, version: " << version() << '\n';
     return 0;
 }
