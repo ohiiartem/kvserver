@@ -7,6 +7,7 @@
 #include <iostream>
 #include <cerrno>
 #include <cstddef>
+#include <utility>
 
 namespace {
     constexpr int kListenBacklog = 128;
@@ -32,30 +33,22 @@ namespace {
 }
 
 namespace kv {
-    Server::~Server() {
-        if (listen_fd_ >= 0) {
-            close(listen_fd_);
-            listen_fd_ = -1;
-        }
-    }
 
     bool Server::start() {
-        if (listen_fd_ != -1) {
+        if (listen_fd_.valid()) {
             return false;
         }
 
-        listen_fd_ = socket(AF_INET, SOCK_STREAM, 0);
-        if (listen_fd_ == -1) {
+        FileDescriptor fd(socket(AF_INET, SOCK_STREAM, 0));
+        if (!fd.valid()) {
             perror("socket");
             return false;
         }
 
         int optval = 1;
 
-        if (setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval)) == -1) {
+        if (setsockopt(fd.get(), SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval)) == -1) {
             perror("setsockopt");
-            close(listen_fd_);
-            listen_fd_ = -1;
             return false;
         }
 
@@ -64,25 +57,20 @@ namespace kv {
         addr.sin_port = htons(port_);
         if (inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr) != 1) {
             std::cerr << "Invalid address\n";
-            close(listen_fd_);
-            listen_fd_ = -1;
             return false;
         }
 
-        if (bind(listen_fd_, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == -1) {
+        if (bind(fd.get(), reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == -1) {
             perror("bind");
-            close(listen_fd_);
-            listen_fd_ = -1;
             return false;
         }
 
-        if (listen(listen_fd_, kListenBacklog) == -1) {
+        if (listen(fd.get(), kListenBacklog) == -1) {
             perror("listen");
-            close(listen_fd_);
-            listen_fd_ = -1;
             return false;
         }
-
+        
+        listen_fd_ = std::move(fd);
         return true;
     }
 
@@ -93,23 +81,24 @@ namespace kv {
 // should stop.
 
     bool Server::serve_one() {
-        if (listen_fd_ == -1) {
+        if (!listen_fd_.valid()) {
             std::cerr << "serve_one: server is not started\n";
             return false;
         }
         sockaddr_in client {};
         socklen_t len = sizeof(client);
 
-        int client_fd = -1;
+        int raw_fd = -1;
         while (true) {
             len = sizeof(client);
-            client_fd = accept(listen_fd_, reinterpret_cast<sockaddr*>(&client), &len);
-            if (client_fd != -1) {break;}
+            raw_fd = accept(listen_fd_.get(), reinterpret_cast<sockaddr*>(&client), &len);
+            if (raw_fd != -1) {break;}
             if (errno == EINTR || errno == ECONNABORTED) {continue;}
             perror("accept");
             return false;
         }
 
+        FileDescriptor client_fd(raw_fd);
         char dst[INET_ADDRSTRLEN];
         const char* ip_text = "?";
         if (inet_ntop(AF_INET, &client.sin_addr, dst, INET_ADDRSTRLEN) == nullptr) {
@@ -121,7 +110,7 @@ namespace kv {
 
         char buf_recv[kRecvBufferSize];
         while (true) {
-            ssize_t received = recv(client_fd, buf_recv, kRecvBufferSize, 0);
+            ssize_t received = recv(client_fd.get(), buf_recv, kRecvBufferSize, 0);
             if (received == -1) {
                 if (errno == EINTR) {continue;}
                 perror("recv");
@@ -130,11 +119,10 @@ namespace kv {
             if (received == 0) {
                 break;
             }
-            if (!send_all(client_fd, buf_recv, static_cast<std::size_t>(received))) {
+            if (!send_all(client_fd.get(), buf_recv, static_cast<std::size_t>(received))) {
                 break;
             }
         }
-        close(client_fd);
         return true;
     }
 }

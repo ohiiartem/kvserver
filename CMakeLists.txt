@@ -19,6 +19,7 @@ FetchContent_MakeAvailable(googletest)
 add_library(kv_core 
     src/core.cpp
     src/server.cpp
+    src/file_descriptor.cpp
 )
 
 target_include_directories(kv_core PUBLIC include)
@@ -26,7 +27,11 @@ target_include_directories(kv_core PUBLIC include)
 add_executable(kvserver src/main.cpp)
 target_link_libraries(kvserver PRIVATE kv_core)
 
-add_executable(kv_tests tests/version_test.cpp)
+add_executable(kv_tests 
+    tests/version_test.cpp
+     tests/file_descriptor_test.cpp
+)
+
 target_link_libraries(kv_tests PRIVATE kv_core GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(kv_tests)

@@ -1,13 +1,12 @@
 #pragma once
 #include <cstdint>
+#include "file_descriptor.hpp"
 
 namespace kv {
 
 class Server {
 public:
     explicit Server(std::uint16_t port) : port_(port) {}
-
-    ~Server();
 
     // non-copyable and non-movable: owns a socket
     Server(const Server&) = delete;
@@ -18,6 +17,6 @@ public:
 
 private:
     std::uint16_t port_;
-    int listen_fd_ = -1;
+    FileDescriptor listen_fd_;
 };
 } // namespace kv
