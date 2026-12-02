@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <utility>
+#include <thread>
 
 namespace {
     constexpr int kListenBacklog = 128;
@@ -30,7 +31,26 @@ namespace {
         }
         return true;
     }
+
+    void serve_client(kv::FileDescriptor client_fd) {
+        char buf_recv[kRecvBufferSize];
+        while (true) {
+            ssize_t received = recv(client_fd.get(), buf_recv, kRecvBufferSize, 0);
+            if (received == -1) {
+                if (errno == EINTR) {continue;}
+                perror("recv");
+                break;
+            }
+            if (received == 0) {
+                break;
+            }
+            if (!send_all(client_fd.get(), buf_recv, static_cast<std::size_t>(received))) {
+                break;
+            }
+        }
+    }
 }
+
 
 namespace kv {
 
@@ -74,11 +94,12 @@ namespace kv {
         return true;
     }
 
-// Accepts one client and serves it until the client disconnects.
-// Returns true if the server is still healthy, including the case when
-// the client failed (reset, broken pipe): that is the client's problem.
-// Returns false only on a server-level error (accept failed): the caller
-// should stop.
+// Accepts one client and hands it over to a new detached thread.
+// Does not wait for the client to disconnect.
+// Returns true if a client was accepted. Client errors (reset, broken pipe)
+// happen inside the client thread and do not affect the return value.
+// Returns false on a server-level error (server not started, accept failed):
+// the caller should stop.
 
     bool Server::serve_one() {
         if (!listen_fd_.valid()) {
@@ -108,21 +129,9 @@ namespace kv {
         }
         std::cout << "Client connected: " << ip_text << ":" << ntohs(client.sin_port) << "\n";
 
-        char buf_recv[kRecvBufferSize];
-        while (true) {
-            ssize_t received = recv(client_fd.get(), buf_recv, kRecvBufferSize, 0);
-            if (received == -1) {
-                if (errno == EINTR) {continue;}
-                perror("recv");
-                break;
-            }
-            if (received == 0) {
-                break;
-            }
-            if (!send_all(client_fd.get(), buf_recv, static_cast<std::size_t>(received))) {
-                break;
-            }
-        }
+        std::thread worker(serve_client, std::move(client_fd));
+        worker.detach();
+
         return true;
     }
 }

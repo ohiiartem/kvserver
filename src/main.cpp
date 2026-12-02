@@ -18,10 +18,9 @@ int main() {
     }
 
     std::cout << "listening on 127.0.0.1:" << kPort << "\n";
-    if (!server.serve_one()) {
-        std::cerr << "serve_one: false\n";
-        return 1;
-    }
+     while (server.serve_one()) {}
+    std::cerr << "serve_one: false\n";
+    return 1;
 
     return 0;
 }

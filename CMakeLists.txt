@@ -15,6 +15,7 @@ GIT_TAG v1.17.0
 )
 
 FetchContent_MakeAvailable(googletest)
+find_package(Threads REQUIRED)
 
 add_library(kv_core 
     src/core.cpp
@@ -23,6 +24,8 @@ add_library(kv_core
 )
 
 target_include_directories(kv_core PUBLIC include)
+
+target_link_libraries(kv_core PUBLIC Threads::Threads)
 
 add_executable(kvserver src/main.cpp)
 target_link_libraries(kvserver PRIVATE kv_core)
