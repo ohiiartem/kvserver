@@ -6,6 +6,13 @@ enable_testing()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(KV_ENABLE_TSAN "Build with ThreadSanitizer" OFF)
+
+if(KV_ENABLE_TSAN)
+    add_compile_options(-fsanitize=thread -g)
+    add_link_options(-fsanitize=thread)
+endif()
+
 include(FetchContent)
 
 FetchContent_Declare (
