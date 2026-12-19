@@ -7,7 +7,7 @@
 #include "task_queue.hpp"
 
 TEST(TaskQueueTest, KeepsOrder) {
-    kv::TaskQueue queue;
+    kv::TaskQueue<int> queue;
     queue.push(1);
     queue.push(2);
     queue.push(3);
@@ -18,7 +18,7 @@ TEST(TaskQueueTest, KeepsOrder) {
 }
 
 TEST(TaskQueueTest, PopWaitsForPush) {
-    kv::TaskQueue queue;
+    kv::TaskQueue<int> queue;
     int result = 0;
 
     // The consumer starts first and must block: the queue is empty.
@@ -35,7 +35,7 @@ TEST(TaskQueueTest, PopWaitsForPush) {
 }
 
 TEST(TaskQueueTest, ProducerConsumer) {
-    kv::TaskQueue queue;
+    kv::TaskQueue<int> queue;
     const int count = 1000;
 
     std::thread producer([&] {
@@ -54,7 +54,7 @@ TEST(TaskQueueTest, ProducerConsumer) {
 }
 
 TEST(TaskQueueTest, CloseWakesWaitingPop) {
-    kv::TaskQueue queue;
+    kv::TaskQueue<int> queue;
     std::optional<int> result = 1;
 
     std::thread consumer([&] { result = queue.pop(); });
@@ -67,7 +67,7 @@ TEST(TaskQueueTest, CloseWakesWaitingPop) {
 }
 
 TEST(TaskQueueTest, DrainsAfterClose) {
-    kv::TaskQueue queue;
+    kv::TaskQueue<int> queue;
     queue.push(10);
     queue.push(20);
     queue.close();

@@ -5,14 +5,15 @@
 #include <optional>
 
 namespace kv {
+    template <typename T>
     class TaskQueue {
         public:
-        void push(int value) {
+        void push(T value) {
             std::lock_guard<std::mutex> lock(mutex_);
             items_.push(value);
             cv_.notify_one();
         }
-        std::optional<int> pop() {
+        std::optional<T> pop() {
             std::unique_lock<std::mutex> lock(mutex_);
             while(items_.empty() && !closed_) {
                 cv_.wait(lock);
@@ -20,7 +21,7 @@ namespace kv {
             if (items_.empty()) {
                 return std::nullopt;
             }
-            int value = items_.front();
+            T value = items_.front();
             items_.pop();
             return value;
         }
@@ -30,7 +31,7 @@ namespace kv {
             cv_.notify_all();
         }
         private:
-        std::queue<int> items_;
+        std::queue<T> items_;
         std::mutex mutex_;
         std::condition_variable cv_;
         bool closed_ = false;
