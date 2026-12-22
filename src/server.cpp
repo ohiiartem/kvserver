@@ -94,10 +94,10 @@ namespace kv {
         return true;
     }
 
-// Accepts one client and hands it over to a new detached thread.
-// Does not wait for the client to disconnect.
+// Accepts one client and hands it off to the thread pool.
+// The connection is served by the first free worker.
 // Returns true if a client was accepted. Client errors (reset, broken pipe)
-// happen inside the client thread and do not affect the return value.
+// happen inside a worker thread and do not affect the return value.
 // Returns false on a server-level error (server not started, accept failed):
 // the caller should stop.
 
@@ -115,6 +115,7 @@ namespace kv {
             raw_fd = accept(listen_fd_.get(), reinterpret_cast<sockaddr*>(&client), &len);
             if (raw_fd != -1) {break;}
             if (errno == EINTR || errno == ECONNABORTED) {continue;}
+            if (stopping_) { return false; }
             perror("accept");
             return false;
         }
@@ -133,7 +134,16 @@ namespace kv {
         pool_.submit([connection] {
             serve_client(std::move(*connection));
         });
-
         return true;
     }
+
+     void Server::request_stop() {
+            stopping_ = true;
+            ::shutdown(listen_fd_.get(), SHUT_RD);
+        }
+
+        bool Server::stop_requested() const {
+            return stopping_;
+        }
+
 }
