@@ -31,6 +31,7 @@ int main() {
 
     if (server.stop_requested()) {
         std::cout << "stopping\n";
+        server.stop(); 
         return 0;
     }
     std::cerr << "serve_one: false\n";

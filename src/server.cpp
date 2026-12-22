@@ -32,10 +32,10 @@ namespace {
         return true;
     }
 
-    void serve_client(kv::FileDescriptor client_fd) {
+    void serve_client(int fd) {
         char buf_recv[kRecvBufferSize];
         while (true) {
-            ssize_t received = recv(client_fd.get(), buf_recv, kRecvBufferSize, 0);
+            ssize_t received = recv(fd, buf_recv, kRecvBufferSize, 0);
             if (received == -1) {
                 if (errno == EINTR) {continue;}
                 perror("recv");
@@ -44,7 +44,7 @@ namespace {
             if (received == 0) {
                 break;
             }
-            if (!send_all(client_fd.get(), buf_recv, static_cast<std::size_t>(received))) {
+            if (!send_all(fd, buf_recv, static_cast<std::size_t>(received))) {
                 break;
             }
         }
@@ -131,8 +131,14 @@ namespace kv {
         std::cout << "Client connected: " << ip_text << ":" << ntohs(client.sin_port) << "\n";
 
         auto connection = std::make_shared<FileDescriptor>(std::move(client_fd));
-        pool_.submit([connection] {
-            serve_client(std::move(*connection));
+        pool_.submit([this, connection] {
+            const int fd = connection->get();
+            if(!add_client(fd)) {
+                return;
+            }
+            serve_client(fd);
+            remove_client(fd);
+
         });
         return true;
     }
@@ -144,6 +150,27 @@ namespace kv {
 
         bool Server::stop_requested() const {
             return stopping_;
+        }
+
+        bool Server::add_client(int fd) {
+            std::lock_guard<std::mutex> lock(clients_mutex_);
+            if (stopping_) {
+                return false;
+            }
+            clients_.insert(fd);
+            return true;
+        }
+
+        void Server::remove_client(int fd) {
+            std::lock_guard<std::mutex> lock(clients_mutex_);
+            clients_.erase(fd);
+        }
+
+        void Server::stop() {
+            std::lock_guard<std::mutex> lock(clients_mutex_);
+            for (int fd : clients_) {
+                ::shutdown(fd, SHUT_RD);
+            }
         }
 
 }
