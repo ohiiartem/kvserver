@@ -8,7 +8,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <utility>
-#include <thread>
+#include <memory>
 
 namespace {
     constexpr int kListenBacklog = 128;
@@ -129,8 +129,10 @@ namespace kv {
         }
         std::cout << "Client connected: " << ip_text << ":" << ntohs(client.sin_port) << "\n";
 
-        std::thread worker(serve_client, std::move(client_fd));
-        worker.detach();
+        auto connection = std::make_shared<FileDescriptor>(std::move(client_fd));
+        pool_.submit([connection] {
+            serve_client(std::move(*connection));
+        });
 
         return true;
     }
