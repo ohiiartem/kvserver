@@ -43,6 +43,7 @@ add_executable(kv_tests
     tests/file_descriptor_test.cpp
     tests/task_queue_test.cpp
     tests/thread_pool_test.cpp
+    tests/sharded_map_test.cpp
 )
 
 target_link_libraries(kv_tests PRIVATE kv_core GTest::gtest_main)
