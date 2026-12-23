@@ -1,6 +1,10 @@
 #pragma once
 #include <cstdint>
+#include <atomic>
+#include <mutex>
+#include <unordered_set>
 #include "file_descriptor.hpp"
+#include "thread_pool.hpp"
 
 namespace kv {
 
@@ -15,8 +19,20 @@ public:
     [[nodiscard]] bool start();
     [[nodiscard]] bool serve_one();
 
+    void request_stop();
+    bool stop_requested() const;
+
+    void stop();
+
 private:
     std::uint16_t port_;
     FileDescriptor listen_fd_;
+    std::mutex clients_mutex_;
+    std::unordered_set<int> clients_;
+    std::atomic<bool> stopping_{false};
+    ThreadPool pool_{4};   // 4 worker threads
+
+    bool add_client(int fd);
+    void remove_client(int fd);
 };
 } // namespace kv

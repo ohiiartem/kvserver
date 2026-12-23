@@ -6,6 +6,13 @@ enable_testing()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(KV_ENABLE_TSAN "Build with ThreadSanitizer" OFF)
+
+if(KV_ENABLE_TSAN)
+    add_compile_options(-fsanitize=thread -g)
+    add_link_options(-fsanitize=thread)
+endif()
+
 include(FetchContent)
 
 FetchContent_Declare (
@@ -21,6 +28,7 @@ add_library(kv_core
     src/core.cpp
     src/server.cpp
     src/file_descriptor.cpp
+    src/sharded_map.cpp
 )
 
 target_include_directories(kv_core PUBLIC include)
@@ -32,7 +40,10 @@ target_link_libraries(kvserver PRIVATE kv_core)
 
 add_executable(kv_tests 
     tests/version_test.cpp
-     tests/file_descriptor_test.cpp
+    tests/file_descriptor_test.cpp
+    tests/task_queue_test.cpp
+    tests/thread_pool_test.cpp
+    tests/sharded_map_test.cpp
 )
 
 target_link_libraries(kv_tests PRIVATE kv_core GTest::gtest_main)

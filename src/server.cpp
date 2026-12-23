@@ -8,7 +8,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <utility>
-#include <thread>
+#include <memory>
 
 namespace {
     constexpr int kListenBacklog = 128;
@@ -32,10 +32,10 @@ namespace {
         return true;
     }
 
-    void serve_client(kv::FileDescriptor client_fd) {
+    void serve_client(int fd) {
         char buf_recv[kRecvBufferSize];
         while (true) {
-            ssize_t received = recv(client_fd.get(), buf_recv, kRecvBufferSize, 0);
+            ssize_t received = recv(fd, buf_recv, kRecvBufferSize, 0);
             if (received == -1) {
                 if (errno == EINTR) {continue;}
                 perror("recv");
@@ -44,7 +44,7 @@ namespace {
             if (received == 0) {
                 break;
             }
-            if (!send_all(client_fd.get(), buf_recv, static_cast<std::size_t>(received))) {
+            if (!send_all(fd, buf_recv, static_cast<std::size_t>(received))) {
                 break;
             }
         }
@@ -94,10 +94,10 @@ namespace kv {
         return true;
     }
 
-// Accepts one client and hands it over to a new detached thread.
-// Does not wait for the client to disconnect.
+// Accepts one client and hands it off to the thread pool.
+// The connection is served by the first free worker.
 // Returns true if a client was accepted. Client errors (reset, broken pipe)
-// happen inside the client thread and do not affect the return value.
+// happen inside a worker thread and do not affect the return value.
 // Returns false on a server-level error (server not started, accept failed):
 // the caller should stop.
 
@@ -115,6 +115,7 @@ namespace kv {
             raw_fd = accept(listen_fd_.get(), reinterpret_cast<sockaddr*>(&client), &len);
             if (raw_fd != -1) {break;}
             if (errno == EINTR || errno == ECONNABORTED) {continue;}
+            if (stopping_) { return false; }
             perror("accept");
             return false;
         }
@@ -129,9 +130,47 @@ namespace kv {
         }
         std::cout << "Client connected: " << ip_text << ":" << ntohs(client.sin_port) << "\n";
 
-        std::thread worker(serve_client, std::move(client_fd));
-        worker.detach();
+        auto connection = std::make_shared<FileDescriptor>(std::move(client_fd));
+        pool_.submit([this, connection] {
+            const int fd = connection->get();
+            if(!add_client(fd)) {
+                return;
+            }
+            serve_client(fd);
+            remove_client(fd);
 
+        });
         return true;
     }
+
+     void Server::request_stop() {
+            stopping_ = true;
+            ::shutdown(listen_fd_.get(), SHUT_RD);
+        }
+
+        bool Server::stop_requested() const {
+            return stopping_;
+        }
+
+        bool Server::add_client(int fd) {
+            std::lock_guard<std::mutex> lock(clients_mutex_);
+            if (stopping_) {
+                return false;
+            }
+            clients_.insert(fd);
+            return true;
+        }
+
+        void Server::remove_client(int fd) {
+            std::lock_guard<std::mutex> lock(clients_mutex_);
+            clients_.erase(fd);
+        }
+
+        void Server::stop() {
+            std::lock_guard<std::mutex> lock(clients_mutex_);
+            for (int fd : clients_) {
+                ::shutdown(fd, SHUT_RD);
+            }
+        }
+
 }
