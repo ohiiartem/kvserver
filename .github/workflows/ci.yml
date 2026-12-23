@@ -8,3 +8,10 @@ jobs:
       - run: cmake -B build
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
+  tsan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DKV_ENABLE_TSAN=ON
+      - run: setarch "$(uname -m)" -R cmake --build build
+      - run: setarch "$(uname -m)" -R ctest --test-dir build --output-on-failure
