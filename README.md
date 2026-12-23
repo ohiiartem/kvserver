@@ -2,6 +2,40 @@
 
 A TCP server in C++17 for Linux, built step by step towards a multithreaded Redis-like key-value store. Work in progress: for now it is an echo server.
 
+## Architecture
+```mermaid
+flowchart LR
+    C["Clients"] -->|TCP 8080| M["Main thread<br/>accept()"]
+    M -->|submit task| Q["TaskQueue<br/>mutex + condition_variable"]
+    Q --> W["ThreadPool<br/>4 workers"]
+    W -->|echo| C
+    W -->|add / remove| R["Active clients<br/>set + mutex"]
+    M -.->|shutdown on stop| R
+    S["ShardedMap<br/>16 shards<br/>not connected yet"]
+```
+
+## Shutdown sequence
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant H as Signal handler
+    participant M as Main thread
+    participant W as Workers
+    U->>H: Ctrl+C (SIGINT)
+    H->>M: shutdown(listening socket) wakes accept()
+    M->>W: shutdown(client sockets) wakes recv()
+    W-->>M: tasks finish
+    M->>W: close the queue and join
+```
+
+## Design decisions
+| Decision | Why |
+|---|---|
+| Fixed thread pool | The number of threads does not grow with the number of clients |
+| Mutex per shard | Threads wait only when they hit the same shard |
+| `get` returns a copy | No references to data outlive the lock |
+| Signal handler only sets a flag and calls `shutdown` | Locking a mutex in a handler can deadlock |
+
 ## Features
 - TCP echo server on `127.0.0.1:8080`
 - Fixed pool of 4 worker threads fed by a blocking task queue
