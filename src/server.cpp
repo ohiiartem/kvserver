@@ -191,16 +191,22 @@ namespace kv {
         }
         std::cout << "Client connected: " << ip_text << ":" << ntohs(client.sin_port) << "\n";
 
-        auto connection = std::make_shared<FileDescriptor>(std::move(client_fd));
-        pool_.submit([this, connection] {
-            const int fd = connection->get();
-            if(!add_client(fd)) {
-                return;
-            }
-            serve_client(fd);
-            remove_client(fd);
+        const int fd = client_fd.get();
 
-        });
+        if (!set_nonblocking(fd)) {
+            return true;
+        }
+
+        epoll_event ev{};
+        ev.events = EPOLLIN;
+        ev.data.fd = fd;
+
+        if(epoll_ctl(epoll_fd_.get(), EPOLL_CTL_ADD, fd, &ev) == -1) {
+            perror("epoll_ctl");
+            return true;
+        }
+
+        connections_.emplace(fd, std::move(client_fd));
         return true;
     }
 
