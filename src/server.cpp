@@ -104,6 +104,11 @@ namespace kv {
             perror("listen");
             return false;
         }
+
+        if (!set_nonblocking(fd.get())) {
+            return false;
+        }
+
         
         FileDescriptor ep(epoll_create1(0));
         if (!ep.valid()) {
@@ -137,6 +142,17 @@ namespace kv {
             std::cerr << "serve_one: server is not started\n";
             return false;
         }
+
+        epoll_event events[64];
+        int ready = epoll_wait(epoll_fd_.get(), events, 64, -1);
+        if(ready == -1) {
+            if (errno == EINTR) {
+                return true;
+            }
+            perror("epoll_wait");
+            return false;
+        }
+
         sockaddr_in client {};
         socklen_t len = sizeof(client);
 
