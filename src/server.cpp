@@ -158,6 +158,8 @@ namespace kv {
                 if (!accept_client()) {
                     return false;
                 }
+            } else {
+                handle_client(events[i].data.fd);
             }
         }
         return true;
@@ -200,6 +202,24 @@ namespace kv {
 
         });
         return true;
+    }
+
+    void Server::handle_client(int fd) {
+        char buf[kRecvBufferSize];
+        ssize_t n = recv(fd, buf, sizeof(buf), 0);
+
+        if (n > 0) {
+            if (!send_all(fd, buf, static_cast<std::size_t>(n))) {
+                connections_.erase(fd);
+            }
+            return;
+        }
+
+        if (n == -1 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+            return;  // nothing to read now, epoll will remind us
+        }
+
+        connections_.erase(fd);  // disconnected (0) or real error
     }
 
      void Server::request_stop() {
