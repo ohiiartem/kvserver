@@ -153,6 +153,17 @@ namespace kv {
             return false;
         }
 
+        for (int i =0; i < ready; i++) {
+            if (events[i].data.fd == listen_fd_.get()) {
+                if (!accept_client()) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    bool Server::accept_client() {
         sockaddr_in client {};
         socklen_t len = sizeof(client);
 
