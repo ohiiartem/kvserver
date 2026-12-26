@@ -26,10 +26,15 @@ public:
 
 private:
     std::uint16_t port_;
+
     FileDescriptor listen_fd_;
+    FileDescriptor epoll_fd_;
+
     std::mutex clients_mutex_;
     std::unordered_set<int> clients_;
+    
     std::atomic<bool> stopping_{false};
+
     ThreadPool pool_{4};   // 4 worker threads
 
     bool add_client(int fd);

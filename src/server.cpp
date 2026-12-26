@@ -9,6 +9,8 @@
 #include <cstddef>
 #include <utility>
 #include <memory>
+#include <fcntl.h>
+#include <sys/epoll.h>
 
 namespace {
     constexpr int kListenBacklog = 128;
@@ -28,6 +30,19 @@ namespace {
                 return false;
             }
             sent += static_cast<std::size_t>(n);
+        }
+        return true;
+    }
+
+    bool set_nonblocking (int fd) {
+        int flags = fcntl(fd, F_GETFL, 0);
+        if (flags == -1) {
+            perror("fcntl");
+            return false;
+        }
+        if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
+            perror("fcntl");
+            return false;
         }
         return true;
     }
@@ -90,7 +105,23 @@ namespace kv {
             return false;
         }
         
+        FileDescriptor ep(epoll_create1(0));
+        if (!ep.valid()) {
+            perror("epoll_create1");
+            return false;
+        }
+
+        epoll_event ev{};
+        ev.events = EPOLLIN;
+        ev.data.fd = fd.get();
+
+        if (epoll_ctl(ep.get(), EPOLL_CTL_ADD, fd.get(), &ev) == -1) {
+            perror("epoll_ctl");
+            return false;
+        }
+
         listen_fd_ = std::move(fd);
+        epoll_fd_ = std::move(ep);
         return true;
     }
 
