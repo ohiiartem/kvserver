@@ -8,7 +8,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <utility>
-#include <memory>
 #include <fcntl.h>
 #include <sys/epoll.h>
 
@@ -45,24 +44,6 @@ namespace {
             return false;
         }
         return true;
-    }
-
-    void serve_client(int fd) {
-        char buf_recv[kRecvBufferSize];
-        while (true) {
-            ssize_t received = recv(fd, buf_recv, kRecvBufferSize, 0);
-            if (received == -1) {
-                if (errno == EINTR) {continue;}
-                perror("recv");
-                break;
-            }
-            if (received == 0) {
-                break;
-            }
-            if (!send_all(fd, buf_recv, static_cast<std::size_t>(received))) {
-                break;
-            }
-        }
     }
 }
 
@@ -130,12 +111,10 @@ namespace kv {
         return true;
     }
 
-// Accepts one client and hands it off to the thread pool.
-// The connection is served by the first free worker.
-// Returns true if a client was accepted. Client errors (reset, broken pipe)
-// happen inside a worker thread and do not affect the return value.
-// Returns false on a server-level error (server not started, accept failed):
-// the caller should stop.
+// Waits for events once and handles them: accepts new clients
+// and echoes data from existing ones.
+// Client errors close only that client.
+// Returns false on a server-level error or when stopping.
 
     bool Server::serve_one() {
         if (!listen_fd_.valid()) {
@@ -237,25 +216,8 @@ namespace kv {
             return stopping_;
         }
 
-        bool Server::add_client(int fd) {
-            std::lock_guard<std::mutex> lock(clients_mutex_);
-            if (stopping_) {
-                return false;
-            }
-            clients_.insert(fd);
-            return true;
-        }
-
-        void Server::remove_client(int fd) {
-            std::lock_guard<std::mutex> lock(clients_mutex_);
-            clients_.erase(fd);
-        }
-
         void Server::stop() {
-            std::lock_guard<std::mutex> lock(clients_mutex_);
-            for (int fd : clients_) {
-                ::shutdown(fd, SHUT_RD);
-            }
+            connections_.clear();
         }
 
 }
