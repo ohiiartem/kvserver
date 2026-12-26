@@ -162,6 +162,7 @@ namespace kv {
             raw_fd = accept(listen_fd_.get(), reinterpret_cast<sockaddr*>(&client), &len);
             if (raw_fd != -1) {break;}
             if (errno == EINTR || errno == ECONNABORTED) {continue;}
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {return true;}
             if (stopping_) { return false; }
             perror("accept");
             return false;
