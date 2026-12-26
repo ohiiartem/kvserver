@@ -35,5 +35,7 @@ int main() {
         return 0;
     }
     std::cerr << "serve_one: false\n";
+    server.request_stop();
+    server.stop();
     return 1;
 }
