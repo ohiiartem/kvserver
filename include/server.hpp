@@ -3,6 +3,7 @@
 #include <atomic>
 #include "file_descriptor.hpp"
 #include <unordered_map>
+#include <string>
 
 namespace kv {
 
@@ -27,8 +28,13 @@ private:
 
     FileDescriptor listen_fd_;
     FileDescriptor epoll_fd_;
+    
+    struct Connection {
+    FileDescriptor fd;
+    std::string out;
+    };
 
-    std::unordered_map<int, FileDescriptor> connections_;
+    std::unordered_map<int, Connection> connections_;
 
     std::atomic<bool> stopping_{false};
 

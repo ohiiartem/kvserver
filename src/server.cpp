@@ -185,7 +185,7 @@ namespace kv {
             return true;
         }
 
-        connections_.emplace(fd, std::move(client_fd));
+        connections_.emplace(fd, Connection{std::move(client_fd), {}});
         return true;
     }
 
