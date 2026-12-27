@@ -120,7 +120,15 @@ namespace kv {
                     return false;
                 }
             } else {
-                handle_client(events[i].data.fd);
+                const int fd = events[i].data.fd;
+                const std::uint32_t got = events[i].events;
+
+                if(got & EPOLLOUT) {
+                    flush(fd);
+                }
+                if ((got & (EPOLLIN | EPOLLHUP | EPOLLERR)) && connections_.count(fd) > 0) {
+                    handle_client(fd);
+                }
             }
         }
         return true;
@@ -171,6 +179,18 @@ namespace kv {
         return true;
     }
 
+    bool Server::set_events(int fd, std::uint32_t events) {
+            epoll_event ev{};
+            ev.events = events;
+            ev.data.fd = fd;
+
+            if(epoll_ctl(epoll_fd_.get(), EPOLL_CTL_MOD, fd, &ev) == -1) {
+                perror("epoll_ctl");
+                return false;
+            }
+            return true;
+        }
+
     void Server::handle_client(int fd) {
         char buf[kRecvBufferSize];
         ssize_t n = recv(fd, buf, sizeof(buf), 0);
@@ -199,11 +219,15 @@ namespace kv {
                 continue;
             }
             if (errno == EINTR) {continue;}
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {return;}
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                set_events(fd, EPOLLIN | EPOLLOUT);
+                return;
+            }
             perror("send");
             connections_.erase(fd);
             return;
         }
+        set_events(fd, EPOLLIN);
     }
 
      void Server::request_stop() {

@@ -41,5 +41,6 @@ private:
     bool accept_client();
     void handle_client(int fd);
     void flush(int fd);
+    bool set_events(int fd, std::uint32_t events);
 };
 } // namespace kv
