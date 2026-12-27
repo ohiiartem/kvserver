@@ -51,6 +51,11 @@ namespace kv {
             return false;
         }
 
+        if (setsockopt(fd.get(), SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval)) == -1) {
+            perror("setsockopt");
+            return false;
+        }
+
         sockaddr_in addr {};
         addr.sin_family = AF_INET;
         addr.sin_port = htons(port_);
