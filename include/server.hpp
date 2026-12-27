@@ -40,5 +40,6 @@ private:
 
     bool accept_client();
     void handle_client(int fd);
+    void flush(int fd);
 };
 } // namespace kv

@@ -15,24 +15,6 @@ namespace {
     constexpr int kListenBacklog = 128;
     constexpr std::size_t kRecvBufferSize = 1024;
 
-    bool send_all(int fd, const char* data, std::size_t len) {
-        std::size_t sent = 0;
-        while (sent < len) {
-            ssize_t n = send(fd, data+sent, len-sent, MSG_NOSIGNAL);
-            if (n == -1) {
-                if (errno == EINTR) {continue;}
-                perror("send");
-                return false;
-            }
-            if (n == 0) {
-                std::cerr << "send returned 0\n";
-                return false;
-            }
-            sent += static_cast<std::size_t>(n);
-        }
-        return true;
-    }
-
     bool set_nonblocking (int fd) {
         int flags = fcntl(fd, F_GETFL, 0);
         if (flags == -1) {
@@ -194,9 +176,8 @@ namespace kv {
         ssize_t n = recv(fd, buf, sizeof(buf), 0);
 
         if (n > 0) {
-            if (!send_all(fd, buf, static_cast<std::size_t>(n))) {
-                connections_.erase(fd);
-            }
+            connections_.at(fd).out.append(buf, static_cast<std::size_t>(n));
+            flush(fd);
             return;
         }
 
@@ -205,6 +186,24 @@ namespace kv {
         }
 
         connections_.erase(fd);  // disconnected (0) or real error
+    }
+
+    void Server::flush(int fd) {
+        std::string& out = connections_.at(fd).out;
+
+        while(!out.empty()) {
+            const ssize_t n = send(fd, out.data(), out.size(), MSG_NOSIGNAL);
+
+            if (n > 0) {
+                out.erase(0, n);
+                continue;
+            }
+            if (errno == EINTR) {continue;}
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {return;}
+            perror("send");
+            connections_.erase(fd);
+            return;
+        }
     }
 
      void Server::request_stop() {
