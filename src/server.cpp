@@ -14,6 +14,7 @@
 namespace {
     constexpr int kListenBacklog = 128;
     constexpr std::size_t kRecvBufferSize = 1024;
+    constexpr std::size_t kMaxPendingOutput = 1024 * 1024;  // 1 MiB per client
 
     bool set_nonblocking (int fd) {
         int flags = fcntl(fd, F_GETFL, 0);
@@ -93,11 +94,10 @@ namespace kv {
         return true;
     }
 
-// Waits for events once and handles them: accepts new clients
-// and echoes data from existing ones.
-// Client errors close only that client.
-// Returns false on a server-level error or when stopping.
-
+    // Waits for events once and handles them: accepts new clients,
+    // reads from existing ones and flushes their pending output.
+    // Client errors close only that client.
+    // Returns false on a server-level error or when stopping.
     bool Server::serve_one() {
         if (!listen_fd_.valid()) {
             std::cerr << "serve_one: server is not started\n";
@@ -198,6 +198,11 @@ namespace kv {
         if (n > 0) {
             connections_.at(fd).out.append(buf, static_cast<std::size_t>(n));
             flush(fd);
+            auto it = connections_.find(fd);  // flush may have erased it
+            if (it != connections_.end() && it->second.out.size() > kMaxPendingOutput) {
+                std::cerr << "client is too slow, closing\n";
+                connections_.erase(it);
+            }
             return;
         }
 
