@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <utility>
 #include <fcntl.h>
+#include <thread>
 #include <sys/epoll.h>
 
 namespace {
@@ -163,7 +164,7 @@ namespace kv {
         } else {
             ip_text = dst;
         }
-        std::cout << "Client connected: " << ip_text << ":" << ntohs(client.sin_port) << "\n";
+        std::cout << "Client connected: " << ip_text << ":" << ntohs(client.sin_port) << " thread " << std::this_thread::get_id() <<"\n";
 
         const int fd = client_fd.get();
 
