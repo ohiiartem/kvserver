@@ -8,46 +8,26 @@
 #include <cerrno>
 #include <cstddef>
 #include <utility>
-#include <memory>
+#include <fcntl.h>
+#include <thread>
+#include <sys/epoll.h>
 
 namespace {
     constexpr int kListenBacklog = 128;
     constexpr std::size_t kRecvBufferSize = 1024;
+    constexpr std::size_t kMaxPendingOutput = 1024 * 1024;  // 1 MiB per client
 
-    bool send_all(int fd, const char* data, std::size_t len) {
-        std::size_t sent = 0;
-        while (sent < len) {
-            ssize_t n = send(fd, data+sent, len-sent, MSG_NOSIGNAL);
-            if (n == -1) {
-                if (errno == EINTR) {continue;}
-                perror("send");
-                return false;
-            }
-            if (n == 0) {
-                std::cerr << "send returned 0\n";
-                return false;
-            }
-            sent += static_cast<std::size_t>(n);
+    bool set_nonblocking (int fd) {
+        int flags = fcntl(fd, F_GETFL, 0);
+        if (flags == -1) {
+            perror("fcntl");
+            return false;
+        }
+        if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
+            perror("fcntl");
+            return false;
         }
         return true;
-    }
-
-    void serve_client(int fd) {
-        char buf_recv[kRecvBufferSize];
-        while (true) {
-            ssize_t received = recv(fd, buf_recv, kRecvBufferSize, 0);
-            if (received == -1) {
-                if (errno == EINTR) {continue;}
-                perror("recv");
-                break;
-            }
-            if (received == 0) {
-                break;
-            }
-            if (!send_all(fd, buf_recv, static_cast<std::size_t>(received))) {
-                break;
-            }
-        }
     }
 }
 
@@ -72,6 +52,11 @@ namespace kv {
             return false;
         }
 
+        if (setsockopt(fd.get(), SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval)) == -1) {
+            perror("setsockopt");
+            return false;
+        }
+
         sockaddr_in addr {};
         addr.sin_family = AF_INET;
         addr.sin_port = htons(port_);
@@ -89,23 +74,73 @@ namespace kv {
             perror("listen");
             return false;
         }
+
+        if (!set_nonblocking(fd.get())) {
+            return false;
+        }
+
         
+        FileDescriptor ep(epoll_create1(0));
+        if (!ep.valid()) {
+            perror("epoll_create1");
+            return false;
+        }
+
+        epoll_event ev{};
+        ev.events = EPOLLIN;
+        ev.data.fd = fd.get();
+
+        if (epoll_ctl(ep.get(), EPOLL_CTL_ADD, fd.get(), &ev) == -1) {
+            perror("epoll_ctl");
+            return false;
+        }
+
         listen_fd_ = std::move(fd);
+        epoll_fd_ = std::move(ep);
         return true;
     }
 
-// Accepts one client and hands it off to the thread pool.
-// The connection is served by the first free worker.
-// Returns true if a client was accepted. Client errors (reset, broken pipe)
-// happen inside a worker thread and do not affect the return value.
-// Returns false on a server-level error (server not started, accept failed):
-// the caller should stop.
-
+    // Waits for events once and handles them: accepts new clients,
+    // reads from existing ones and flushes their pending output.
+    // Client errors close only that client.
+    // Returns false on a server-level error or when stopping.
     bool Server::serve_one() {
         if (!listen_fd_.valid()) {
             std::cerr << "serve_one: server is not started\n";
             return false;
         }
+
+        epoll_event events[64];
+        int ready = epoll_wait(epoll_fd_.get(), events, 64, -1);
+        if(ready == -1) {
+            if (errno == EINTR) {
+                return true;
+            }
+            perror("epoll_wait");
+            return false;
+        }
+
+        for (int i =0; i < ready; i++) {
+            if (events[i].data.fd == listen_fd_.get()) {
+                if (!accept_client()) {
+                    return false;
+                }
+            } else {
+                const int fd = events[i].data.fd;
+                const std::uint32_t got = events[i].events;
+
+                if(got & EPOLLOUT) {
+                    flush(fd);
+                }
+                if ((got & (EPOLLIN | EPOLLHUP | EPOLLERR)) && connections_.count(fd) > 0) {
+                    handle_client(fd);
+                }
+            }
+        }
+        return true;
+    }
+
+    bool Server::accept_client() {
         sockaddr_in client {};
         socklen_t len = sizeof(client);
 
@@ -115,6 +150,7 @@ namespace kv {
             raw_fd = accept(listen_fd_.get(), reinterpret_cast<sockaddr*>(&client), &len);
             if (raw_fd != -1) {break;}
             if (errno == EINTR || errno == ECONNABORTED) {continue;}
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {return true;}
             if (stopping_) { return false; }
             perror("accept");
             return false;
@@ -128,19 +164,81 @@ namespace kv {
         } else {
             ip_text = dst;
         }
-        std::cout << "Client connected: " << ip_text << ":" << ntohs(client.sin_port) << "\n";
+        std::cout << "Client connected: " << ip_text << ":" << ntohs(client.sin_port) << " thread " << std::this_thread::get_id() <<"\n";
 
-        auto connection = std::make_shared<FileDescriptor>(std::move(client_fd));
-        pool_.submit([this, connection] {
-            const int fd = connection->get();
-            if(!add_client(fd)) {
+        const int fd = client_fd.get();
+
+        if (!set_nonblocking(fd)) {
+            return true;
+        }
+
+        epoll_event ev{};
+        ev.events = EPOLLIN;
+        ev.data.fd = fd;
+
+        if(epoll_ctl(epoll_fd_.get(), EPOLL_CTL_ADD, fd, &ev) == -1) {
+            perror("epoll_ctl");
+            return true;
+        }
+
+        connections_.emplace(fd, Connection{std::move(client_fd), {}});
+        return true;
+    }
+
+    bool Server::set_events(int fd, std::uint32_t events) {
+            epoll_event ev{};
+            ev.events = events;
+            ev.data.fd = fd;
+
+            if(epoll_ctl(epoll_fd_.get(), EPOLL_CTL_MOD, fd, &ev) == -1) {
+                perror("epoll_ctl");
+                return false;
+            }
+            return true;
+        }
+
+    void Server::handle_client(int fd) {
+        char buf[kRecvBufferSize];
+        ssize_t n = recv(fd, buf, sizeof(buf), 0);
+
+        if (n > 0) {
+            connections_.at(fd).out.append(buf, static_cast<std::size_t>(n));
+            flush(fd);
+            auto it = connections_.find(fd);  // flush may have erased it
+            if (it != connections_.end() && it->second.out.size() > kMaxPendingOutput) {
+                std::cerr << "client is too slow, closing\n";
+                connections_.erase(it);
+            }
+            return;
+        }
+
+        if (n == -1 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+            return;  // nothing to read now, epoll will remind us
+        }
+
+        connections_.erase(fd);  // disconnected (0) or real error
+    }
+
+    void Server::flush(int fd) {
+        std::string& out = connections_.at(fd).out;
+
+        while(!out.empty()) {
+            const ssize_t n = send(fd, out.data(), out.size(), MSG_NOSIGNAL);
+
+            if (n > 0) {
+                out.erase(0, n);
+                continue;
+            }
+            if (errno == EINTR) {continue;}
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                set_events(fd, EPOLLIN | EPOLLOUT);
                 return;
             }
-            serve_client(fd);
-            remove_client(fd);
-
-        });
-        return true;
+            perror("send");
+            connections_.erase(fd);
+            return;
+        }
+        set_events(fd, EPOLLIN);
     }
 
      void Server::request_stop() {
@@ -152,25 +250,8 @@ namespace kv {
             return stopping_;
         }
 
-        bool Server::add_client(int fd) {
-            std::lock_guard<std::mutex> lock(clients_mutex_);
-            if (stopping_) {
-                return false;
-            }
-            clients_.insert(fd);
-            return true;
-        }
-
-        void Server::remove_client(int fd) {
-            std::lock_guard<std::mutex> lock(clients_mutex_);
-            clients_.erase(fd);
-        }
-
         void Server::stop() {
-            std::lock_guard<std::mutex> lock(clients_mutex_);
-            for (int fd : clients_) {
-                ::shutdown(fd, SHUT_RD);
-            }
+            connections_.clear();
         }
 
 }
