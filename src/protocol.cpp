@@ -58,4 +58,44 @@ namespace kv {
         }
 
     } //namespace
+
+    std::optional<Command> parse_command(std::string_view body) {
+        const auto words = split(body);
+
+        for (const auto word : words) {
+            if (word.empty()) {
+                return std::nullopt;
+            }
+        }
+        const auto type = parse_type(words[0]);
+        if (!type) {
+            return std::nullopt;
+        }
+
+        if (*type == CommandType::kSet) {
+            if (words.size() < 3 || words.size() > 4 ) {
+                return std::nullopt;
+            }
+        } else if (words.size() != 2) {
+            return std::nullopt;
+        }
+
+        Command command;
+        command.type = *type;
+        command.key = std::string(words[1]);
+
+        if (*type == CommandType::kSet) {
+            command.value = words[2];
+        }
+
+        if (words.size() == 4) {
+            const auto ttl = parse_ttl(words[3]);
+            if (!ttl) {
+                return std::nullopt;
+            }
+            command.ttl_seconds = ttl;
+        }
+        
+        return command;
+    }
 } //namespace kv
