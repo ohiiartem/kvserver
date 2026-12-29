@@ -50,6 +50,11 @@ namespace kv {
                 return std:: nullopt;
             }
 
+            if (seconds <= 0) {
+                return std::nullopt;
+            }
+            
+            return seconds;
         }
 
     } //namespace
