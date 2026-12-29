@@ -1,6 +1,7 @@
 #include "protocol.hpp"
 
 #include <vector>
+#include <charconv>
 
 namespace kv {
     namespace {
@@ -35,5 +36,21 @@ namespace kv {
             }
             return std::nullopt;
         }
+
+        std::optional<int> parse_ttl(std::string_view word) {
+            int seconds = 0;
+            const char* end = word.data() + word.size();
+            const auto result = std::from_chars(word.data(), end, seconds);
+
+            if (result.ec != std::errc{}) {
+                return std::nullopt;
+            }
+
+            if (result.ptr != end) {
+                return std:: nullopt;
+            }
+
+        }
+
     } //namespace
 } //namespace kv
