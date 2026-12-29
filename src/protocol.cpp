@@ -2,6 +2,8 @@
 
 #include <vector>
 #include <charconv>
+#include <cstring>
+#include <arpa/inet.h>
 
 namespace kv {
     namespace {
@@ -97,5 +99,34 @@ namespace kv {
         }
         
         return command;
+    }
+    
+    std::string make_frame(std::string_view body) {
+        const std::uint32_t length = htonl(static_cast<std::uint32_t>(body.size()));
+        std::string frame(reinterpret_cast<const char*>(&length), sizeof(length));
+        frame.append(body);
+        return frame;
+    }
+
+    FrameStatus extract_frame(std::string& in, std::string& body) {
+        if (in.size() < 4) {
+            return FrameStatus::kIncomplete;
+        }
+
+        std::uint32_t network_length = 0;
+        std::memcpy(&network_length, in.data(), sizeof(network_length));
+        const std::uint32_t length = ntohl(network_length);
+
+        if (length > kMaxBodySize) {
+            return FrameStatus::kTooLong;
+        }
+
+        if(in.size() < length + 4) {
+            return FrameStatus::kIncomplete;
+        }
+
+        body = in.substr(4, length);
+        in.erase(0, 4+length);
+        return FrameStatus::kReady;
     }
 } //namespace kv

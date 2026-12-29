@@ -68,3 +68,45 @@ TEST(ProtocolTest, RejectsExtraSpaces) {
     EXPECT_FALSE(kv::parse_command("GET a ").has_value());
     EXPECT_FALSE(kv::parse_command("GET  a").has_value());
 }
+
+// --- framing ---
+
+TEST(FrameTest, MakeFrameAddsLength) {
+    // 4 length bytes (value 2) followed by "OK"
+    EXPECT_EQ(kv::make_frame("OK"), std::string("\0\0\0\2OK", 6));
+}
+
+TEST(FrameTest, WaitsForSplitMessage) {
+    const std::string message = kv::make_frame("GET a");
+    std::string in;
+    std::string body;
+
+    in += message.substr(0, 2);    // half of the length
+    EXPECT_EQ(kv::extract_frame(in, body), kv::FrameStatus::kIncomplete);
+
+    in += message.substr(2, 5);    // rest of the length, part of the body
+    EXPECT_EQ(kv::extract_frame(in, body), kv::FrameStatus::kIncomplete);
+
+    in += message.substr(7);       // the rest
+    EXPECT_EQ(kv::extract_frame(in, body), kv::FrameStatus::kReady);
+    EXPECT_EQ(body, "GET a");
+    EXPECT_TRUE(in.empty());
+}
+
+TEST(FrameTest, ExtractsTwoGluedMessages) {
+    std::string in = kv::make_frame("GET a") + kv::make_frame("GET b");
+    std::string body;
+
+    EXPECT_EQ(kv::extract_frame(in, body), kv::FrameStatus::kReady);
+    EXPECT_EQ(body, "GET a");
+    EXPECT_EQ(kv::extract_frame(in, body), kv::FrameStatus::kReady);
+    EXPECT_EQ(body, "GET b");
+    EXPECT_EQ(kv::extract_frame(in, body), kv::FrameStatus::kIncomplete);
+}
+
+TEST(FrameTest, RejectsTooLongMessage) {
+    std::string in = kv::make_frame(std::string(kv::kMaxBodySize + 1, 'x'));
+    std::string body;
+
+    EXPECT_EQ(kv::extract_frame(in, body), kv::FrameStatus::kTooLong);
+}
