@@ -30,8 +30,9 @@ private:
     FileDescriptor epoll_fd_;
     
     struct Connection {
-    FileDescriptor fd;
-    std::string out;
+        FileDescriptor fd;
+        std::string out;
+        std::string in;
     };
 
     std::unordered_map<int, Connection> connections_;
