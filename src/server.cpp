@@ -1,5 +1,6 @@
 #include "server.hpp"
 #include "protocol.hpp"
+#include "executor.hpp"
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -221,7 +222,7 @@ namespace kv {
                 }
 
                 auto cmd = parse_command(body);
-                conn.out += make_frame(cmd ? "OK" : "ERROR");
+                conn.out += make_frame(cmd ? execute(*cmd, store_) : "ERROR");
             }
 
 
