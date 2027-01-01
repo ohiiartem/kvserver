@@ -29,6 +29,8 @@ add_library(kv_core
     src/server.cpp
     src/file_descriptor.cpp
     src/sharded_map.cpp
+    src/protocol.cpp
+    src/executor.cpp
 )
 
 target_include_directories(kv_core PUBLIC include)
@@ -44,6 +46,8 @@ add_executable(kv_tests
     tests/task_queue_test.cpp
     tests/thread_pool_test.cpp
     tests/sharded_map_test.cpp
+    tests/protocol_test.cpp
+    tests/executor_test.cpp
 )
 
 target_link_libraries(kv_tests PRIVATE kv_core GTest::gtest_main)

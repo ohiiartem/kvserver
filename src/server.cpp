@@ -1,4 +1,6 @@
 #include "server.hpp"
+#include "protocol.hpp"
+#include "executor.hpp"
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -181,7 +183,7 @@ namespace kv {
             return true;
         }
 
-        connections_.emplace(fd, Connection{std::move(client_fd), {}});
+        connections_.emplace(fd, Connection{std::move(client_fd), {}, {}});
         return true;
     }
 
@@ -201,8 +203,29 @@ namespace kv {
         char buf[kRecvBufferSize];
         ssize_t n = recv(fd, buf, sizeof(buf), 0);
 
+        
+
         if (n > 0) {
-            connections_.at(fd).out.append(buf, static_cast<std::size_t>(n));
+            Connection& conn = connections_.at(fd);
+            conn.in.append(buf, static_cast<std::size_t>(n));
+            while (true) {
+                std::string body;
+                FrameStatus status = extract_frame(conn.in, body);
+
+                if (status == FrameStatus::kIncomplete) {
+                    break;
+                }
+
+                if (status == FrameStatus::kTooLong) {
+                    connections_.erase(fd);
+                    return;
+                }
+
+                auto cmd = parse_command(body);
+                conn.out += make_frame(cmd ? execute(*cmd, store_) : "ERROR");
+            }
+
+
             flush(fd);
             auto it = connections_.find(fd);  // flush may have erased it
             if (it != connections_.end() && it->second.out.size() > kMaxPendingOutput) {

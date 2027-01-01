@@ -9,10 +9,12 @@
 #include <thread>
 #include "core.hpp"
 #include "server.hpp"
+#include "sharded_map.hpp"
 
 namespace {
     constexpr std::uint16_t kPort = 8080;
 
+    kv::ShardedMap g_store;
     std::vector<std::unique_ptr<kv::Server>> g_servers;
     std::atomic<bool> g_failed{false};
     void stop_all() {
@@ -26,7 +28,7 @@ namespace {
 
     bool start_servers(unsigned n) {
         for (unsigned i = 0; i < n; ++i) {
-            auto server = std::make_unique<kv::Server>(kPort);
+            auto server = std::make_unique<kv::Server>(kPort, g_store);
             if (!server->start()) {return false;}
             g_servers.push_back(std::move(server));
         }
